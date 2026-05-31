@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth.jsx'
 import { subscribe, addEntry, setEntry, deleteEntry } from '../data.js'
 import { format } from 'date-fns'
-import { Pill, Plus, Trash2, CheckCircle, Circle, Activity, Zap, Clock } from 'lucide-react'
+import { Pill, Plus, Trash2, CheckCircle, Circle, Activity, Zap, Clock, X } from 'lucide-react'
 import { isMedDueToday, lastTakenDate, computeDrugLevel, steadyStateLevel, DOW_LABELS } from '../clinical/meds.js'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts'
 
@@ -73,10 +73,11 @@ export default function Medications() {
   // Log a catch-up / out-of-schedule dose for an EXISTING scheduled medication.
   // The log entry is marked outOfSchedule:true so isMedDueToday / lastTakenDate ignore
   // it when computing the next planned dose date.
-  const saveCatchupDose = async (med, date) => {
+  const saveCatchupDose = async (med, date, outOfSchedule = false) => {
     await addEntry(uid, 'medicationLog', {
       medId: med.id,
-      outOfSchedule: true,
+      outOfSchedule,           // false = "forgot to log, counts as scheduled"
+                               // true  = "took outside schedule, doesn't shift dates"
       date,
       name: med.name,
       dose: med.dose,
@@ -182,7 +183,7 @@ export default function Medications() {
       <p className="text-xs text-muted -mt-2">For prescribed medications only. Always follow your doctor's instructions.</p>
 
       {statForm && <StatDoseForm form={statForm} setForm={setStatForm} onSave={saveStatDose}/>}
-      {catchupForMed && <CatchupForm med={catchupForMed} onCancel={() => setCatchupForMed(null)} onSave={(date) => saveCatchupDose(catchupForMed, date)}/>}
+      {catchupForMed && <CatchupForm med={catchupForMed} onCancel={() => setCatchupForMed(null)} onSave={(date, outOfSchedule) => saveCatchupDose(catchupForMed, date, outOfSchedule)}/>}
 
       {tab === 'levels' && <LevelsTab meds={trackedMeds} logs={logs}/>}
 
@@ -455,23 +456,75 @@ function StatDoseForm({ form, setForm, onSave }) {
 // ── Catch-up / out-of-schedule dose form for an existing scheduled med ──────
 function CatchupForm({ med, onSave, onCancel }) {
   const [date, setDate] = useState(today())
+  const [mode, setMode] = useState(null) // 'forgot' | 'late'
+
+  const handleSave = () => {
+    if (!mode) return
+    // 'forgot' = took on schedule, just forgot to log -> outOfSchedule: false (counts as scheduled dose)
+    // 'late'   = took outside schedule -> outOfSchedule: true (history only, doesn't shift next date)
+    onSave(date, mode === 'late')
+  }
+
   return (
-    <div className="card border-warn/30">
-      <div className="card-title flex items-center gap-2">
-        <Clock size={16} className="text-warn"/> Log a catch-up / late dose: {med.name}
-      </div>
-      <p className="text-xs text-muted mb-3">
-        Use this if you took a dose outside the scheduled day (e.g. you were a day late). This is recorded in your dose history
-        and counted on the PK level chart, but <b>does not shift the next scheduled dose date.</b>
-      </p>
-      <div className="flex items-end gap-2">
-        <div className="flex-1">
-          <label className="label">Date taken</label>
-          <input type="date" className="input" value={date} onChange={e => setDate(e.target.value)}/>
+    <div className="card border-accent/30 bg-accent/5">
+      <div className="flex items-center justify-between mb-3">
+        <div className="card-title flex items-center gap-2">
+          <Clock size={16} className="text-accent"/> Log past dose: {med.name} {med.dose}{med.unit}
         </div>
-        <button onClick={() => onSave(date)} className="btn-primary">Log dose</button>
-        <button onClick={onCancel} className="btn-ghost">Cancel</button>
+        <button onClick={onCancel} className="btn-ghost p-1"><X size={15}/></button>
       </div>
+
+      {/* Step 1 — which situation? */}
+      <p className="text-sm text-text font-medium mb-2">What happened?</p>
+      <div className="space-y-2 mb-4">
+        <button
+          onClick={() => setMode('forgot')}
+          className={`w-full text-left rounded-xl border px-4 py-3 transition-colors ${
+            mode === 'forgot'
+              ? 'border-accent bg-accent/15'
+              : 'border-border/30 bg-surfaceAlt hover:border-accent/30'
+          }`}
+        >
+          <div className="text-sm font-semibold text-text">✓ I took it on time, just forgot to log it</div>
+          <div className="text-xs text-muted mt-0.5">Counts as a scheduled dose. Keeps adherence accurate.</div>
+        </button>
+        <button
+          onClick={() => setMode('late')}
+          className={`w-full text-left rounded-xl border px-4 py-3 transition-colors ${
+            mode === 'late'
+              ? 'border-warn bg-warn/10'
+              : 'border-border/30 bg-surfaceAlt hover:border-warn/20'
+          }`}
+        >
+          <div className="text-sm font-semibold text-text">⏰ I took it late / outside my schedule</div>
+          <div className="text-xs text-muted mt-0.5">Recorded in history and PK chart, but won't shift your next scheduled dose.</div>
+        </button>
+      </div>
+
+      {/* Step 2 — date */}
+      {mode && (
+        <>
+          <div className="mb-4">
+            <label className="label">Date taken</label>
+            <input
+              type="date"
+              className="input"
+              value={date}
+              max={today()}
+              onChange={e => setDate(e.target.value)}
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={handleSave}
+              className={mode === 'forgot' ? 'btn-primary flex-1' : 'btn-secondary flex-1 border-warn/40 text-warn'}
+            >
+              {mode === 'forgot' ? 'Log as scheduled dose' : 'Log as late dose'}
+            </button>
+            <button onClick={onCancel} className="btn-ghost">Cancel</button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
