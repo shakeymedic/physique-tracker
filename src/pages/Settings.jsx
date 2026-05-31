@@ -6,6 +6,7 @@ import { Download, LogOut, Save, CloudUpload, Bell, BellOff, Database, Award, X,
 import { requestNotificationPermission } from '../lib/messaging.js'
 import { backupToDrive } from '../lib/drive.js'
 import { resolveProgram, computeWeekNumber } from '../training/programs.js'
+import MusclePicker from '../components/MusclePicker.jsx'
 import { generateGpExport } from '../lib/gpExport.js'
 
 const SEED_MEALS = [
@@ -528,7 +529,7 @@ function ActiveProgramSection({ uid, navigate }) {
 function CustomExercisesSection({ uid }) {
   const [exercises, setExercises] = useState([])
   const [editing, setEditing] = useState(null)
-  const [editName, setEditName] = useState('')
+  const [editForm, setEditForm] = useState({ name: '', category: 'strength', primary: [], secondary: [] })
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -543,54 +544,79 @@ function CustomExercisesSection({ uid }) {
 
   const startEdit = (ex) => {
     setEditing(ex.id)
-    setEditName(ex.name)
+    setEditForm({
+      name: ex.name,
+      category: ex.category || 'strength',
+      primary: ex.primary || [],
+      secondary: ex.secondary || [],
+    })
   }
 
   const saveEdit = async (ex) => {
-    if (!editName.trim()) return
+    if (!editForm.name.trim()) return
     setSaving(true)
     try {
-      await setEntry(uid, 'customExercises', ex.id, { ...ex, name: editName.trim() })
-      setExercises(prev => prev.map(e => e.id === ex.id ? { ...e, name: editName.trim() } : e))
+      const updated = { ...ex, name: editForm.name.trim(), category: editForm.category, primary: editForm.primary, secondary: editForm.secondary }
+      await setEntry(uid, 'customExercises', ex.id, updated)
+      setExercises(prev => prev.map(e => e.id === ex.id ? updated : e))
       setEditing(null)
     } finally { setSaving(false) }
   }
 
   return (
     <Section title="Custom Exercises">
-      <p className="text-sm text-muted mb-3">Exercises you've added. Edit names or delete here. Add new ones via the exercise picker in Training → Log.</p>
+      <p className="text-sm text-muted mb-3">Your saved custom exercises. Edit name, category, and muscles or delete here.</p>
       {exercises.length === 0 ? (
-        <p className="text-sm text-muted">No custom exercises yet.</p>
+        <p className="text-sm text-muted">No custom exercises yet. Add them from Training → Workout.</p>
       ) : (
         <div className="space-y-2">
           {exercises.map(ex => (
-            <div key={ex.id} className="flex items-center gap-2 bg-surfaceAlt rounded-xl px-3 py-2">
+            <div key={ex.id} className="bg-surfaceAlt rounded-xl overflow-hidden">
               {editing === ex.id ? (
-                <>
-                  <input
-                    type="text"
-                    className="input flex-1 text-sm py-1"
-                    value={editName}
-                    onChange={e => setEditName(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') saveEdit(ex) }}
+                <div className="p-3 space-y-3">
+                  <input type="text" className="input" value={editForm.name}
+                    onChange={e => setEditForm(p => ({ ...p, name: e.target.value }))}
+                    placeholder="Exercise name"
                   />
-                  <button onClick={() => saveEdit(ex)} className="btn-primary text-xs" disabled={saving}>
-                    {saving ? '…' : 'Save'}
-                  </button>
-                  <button onClick={() => setEditing(null)} className="btn-ghost text-xs">Cancel</button>
-                </>
+                  <select className="input" value={editForm.category}
+                    onChange={e => setEditForm(p => ({ ...p, category: e.target.value }))}>
+                    <option value="strength">Strength</option>
+                    <option value="cardio">Cardio</option>
+                    <option value="mobility">Mobility</option>
+                    <option value="other">Other</option>
+                  </select>
+                  <MusclePicker
+                    label="Primary muscles"
+                    selected={editForm.primary}
+                    onChange={v => setEditForm(p => ({ ...p, primary: v }))}
+                  />
+                  <MusclePicker
+                    label="Secondary muscles (optional)"
+                    selected={editForm.secondary}
+                    onChange={v => setEditForm(p => ({ ...p, secondary: v }))}
+                    muted
+                  />
+                  <div className="flex gap-2">
+                    <button onClick={() => saveEdit(ex)} className="btn-primary text-sm flex-1" disabled={saving}>
+                      {saving ? 'Saving…' : 'Save'}
+                    </button>
+                    <button onClick={() => setEditing(null)} className="btn-ghost text-sm">Cancel</button>
+                  </div>
+                </div>
               ) : (
-                <>
-                  <Dumbbell size={13} className="text-accent shrink-0"/>
-                  <span className="flex-1 text-sm text-text">{ex.name}</span>
-                  <span className="text-xs text-muted">{ex.category}</span>
-                  <button onClick={() => startEdit(ex)} className="btn-ghost p-1">
-                    <Pencil size={13}/>
-                  </button>
-                  <button onClick={() => deleteEx(ex.id)} className="btn-ghost p-1 text-danger">
-                    <Trash2 size={13}/>
-                  </button>
-                </>
+                <div className="flex items-start gap-2 px-3 py-2.5">
+                  <Dumbbell size={13} className="text-accent shrink-0 mt-0.5"/>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm text-text font-medium">{ex.name}</div>
+                    <div className="text-xs text-muted">
+                      {ex.category}
+                      {ex.primary?.length > 0 && <span> · {ex.primary.join(', ')}</span>}
+                      {ex.secondary?.length > 0 && <span className="opacity-60"> / {ex.secondary.join(', ')}</span>}
+                    </div>
+                  </div>
+                  <button onClick={() => startEdit(ex)} className="btn-ghost p-1"><Pencil size={13}/></button>
+                  <button onClick={() => deleteEx(ex.id)} className="btn-ghost p-1 text-danger"><Trash2 size={13}/></button>
+                </div>
               )}
             </div>
           ))}

@@ -20,6 +20,7 @@ import { TodChip, TodSelect, detectTimeOfDay } from '../lib/timeOfDay.jsx'
 import { saveDraft, loadDraft, clearDraft, draftAgo } from '../lib/draft.js'
 import { ROUTINES } from '../training/routines.js'
 import ExerciseBrowser from './ExerciseBrowser.jsx'
+import MusclePicker from '../components/MusclePicker.jsx'
 import { STRETCHES } from '../training/stretches.js'
 import { PROGRAMS, getProgramById, resolveProgram, getTodayWorkout, computeWeekNumber } from '../training/programs.js'
 import RoutineTimer from '../components/RoutineTimer.jsx'
@@ -155,7 +156,7 @@ function ExercisePicker({ uid, onAdd }) {
   const { all: allExercises, loading } = useExerciseList(uid)
   const [selected, setSelected] = useState('')
   const [showAddForm, setShowAddForm] = useState(false)
-  const [addForm, setAddForm] = useState({ name: '', category: 'strength', primary: '', secondary: '' })
+  const [addForm, setAddForm] = useState({ name: '', category: 'strength', primary: [], secondary: [] })
   const [addSaving, setAddSaving] = useState(false)
 
   // Group exercises by category for <optgroup>
@@ -178,12 +179,12 @@ function ExercisePicker({ uid, onAdd }) {
       await addEntry(uid, 'customExercises', {
         name: addForm.name.trim(),
         category: addForm.category,
-        primary: addForm.primary ? addForm.primary.split(',').map(s => s.trim()).filter(Boolean) : [],
-        secondary: addForm.secondary ? addForm.secondary.split(',').map(s => s.trim()).filter(Boolean) : [],
+        primary: addForm.primary,
+        secondary: addForm.secondary,
         isMobility: addForm.category === 'mobility',
       })
       onAdd(addForm.name.trim())
-      setAddForm({ name: '', category: 'strength', primary: '', secondary: '' })
+      setAddForm({ name: '', category: 'strength', primary: [], secondary: [] })
       setShowAddForm(false)
     } finally { setAddSaving(false) }
   }
@@ -192,8 +193,8 @@ function ExercisePicker({ uid, onAdd }) {
 
   if (showAddForm) {
     return (
-      <div className="bg-surfaceAlt rounded-xl p-3 space-y-2">
-        <div className="flex items-center justify-between mb-1">
+      <div className="bg-surfaceAlt rounded-xl p-3 space-y-3">
+        <div className="flex items-center justify-between">
           <span className="text-sm font-semibold text-text">New exercise</span>
           <button onClick={() => setShowAddForm(false)} className="btn-ghost p-0.5"><X size={14}/></button>
         </div>
@@ -204,25 +205,22 @@ function ExercisePicker({ uid, onAdd }) {
           onChange={e => setAddForm(p => ({ ...p, name: e.target.value }))}
           autoFocus
         />
-        <div className="flex gap-2">
-          <select className="input flex-1" value={addForm.category} onChange={e => setAddForm(p => ({ ...p, category: e.target.value }))}>
-            <option value="strength">Strength</option>
-            <option value="cardio">Cardio</option>
-            <option value="mobility">Mobility</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
-        <input
-          className="input text-sm"
-          placeholder="Primary muscles (optional, comma separated)"
-          value={addForm.primary}
-          onChange={e => setAddForm(p => ({ ...p, primary: e.target.value }))}
+        <select className="input" value={addForm.category} onChange={e => setAddForm(p => ({ ...p, category: e.target.value }))}>
+          <option value="strength">Strength</option>
+          <option value="cardio">Cardio</option>
+          <option value="mobility">Mobility</option>
+          <option value="other">Other</option>
+        </select>
+        <MusclePicker
+          label="Primary muscles"
+          selected={addForm.primary}
+          onChange={v => setAddForm(p => ({ ...p, primary: v }))}
         />
-        <input
-          className="input text-sm"
-          placeholder="Secondary muscles (optional)"
-          value={addForm.secondary}
-          onChange={e => setAddForm(p => ({ ...p, secondary: e.target.value }))}
+        <MusclePicker
+          label="Secondary muscles (optional)"
+          selected={addForm.secondary}
+          onChange={v => setAddForm(p => ({ ...p, secondary: v }))}
+          muted
         />
         <div className="flex gap-2">
           <button onClick={saveCustom} className="btn-primary text-sm flex-1" disabled={addSaving || !addForm.name.trim()}>
@@ -292,7 +290,7 @@ function LogTab({ uid, initialEditLift, onEditStart }) {
   const { all: allExercises } = useExerciseList(uid)
   const [showBrowser, setShowBrowser] = useState(false)
   const [showCustomForm, setShowCustomForm] = useState(false)
-  const [customExForm, setCustomExForm] = useState({ name: '', category: 'strength' })
+  const [customExForm, setCustomExForm] = useState({ name: '', category: 'strength', primary: [], secondary: [] })
   const [customSaving, setCustomSaving] = useState(false)
   const [lockedExercises, setLockedExercises] = useState({}) // exIdx -> true when locked/collapsed
 
@@ -698,7 +696,7 @@ function LogTab({ uid, initialEditLift, onEditStart }) {
             </div>
             {/* Inline custom exercise form */}
             {showCustomForm && (
-              <div className="bg-surfaceAlt rounded-xl p-3 space-y-2">
+              <div className="bg-surfaceAlt rounded-xl p-3 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold">New exercise</span>
                   <button onClick={() => setShowCustomForm(false)} className="btn-ghost p-0.5"><X size={14}/></button>
@@ -706,23 +704,23 @@ function LogTab({ uid, initialEditLift, onEditStart }) {
                 <input className="input" placeholder="Exercise name *" autoFocus
                   value={customExForm.name}
                   onChange={e => setCustomExForm(p => ({ ...p, name: e.target.value }))}
-                  onKeyDown={async e => {
-                    if (e.key === 'Enter' && customExForm.name.trim()) {
-                      setCustomSaving(true)
-                      try {
-                        await addEntry(uid, 'customExercises', { name: customExForm.name.trim(), category: customExForm.category, primary: [], secondary: [] })
-                        addExercise(customExForm.name.trim())
-                        setCustomExForm({ name: '', category: 'strength' })
-                        setShowCustomForm(false)
-                      } finally { setCustomSaving(false) }
-                    }
-                  }}
                 />
                 <select className="input" value={customExForm.category} onChange={e => setCustomExForm(p => ({ ...p, category: e.target.value }))}>
                   <option value="strength">Strength</option>
                   <option value="cardio">Cardio</option>
                   <option value="mobility">Mobility</option>
                 </select>
+                <MusclePicker
+                  label="Primary muscles"
+                  selected={customExForm.primary}
+                  onChange={v => setCustomExForm(p => ({ ...p, primary: v }))}
+                />
+                <MusclePicker
+                  label="Secondary muscles (optional)"
+                  selected={customExForm.secondary}
+                  onChange={v => setCustomExForm(p => ({ ...p, secondary: v }))}
+                  muted
+                />
                 <button
                   className="btn-primary w-full"
                   disabled={customSaving || !customExForm.name.trim()}
@@ -730,9 +728,14 @@ function LogTab({ uid, initialEditLift, onEditStart }) {
                     if (!customExForm.name.trim()) return
                     setCustomSaving(true)
                     try {
-                      await addEntry(uid, 'customExercises', { name: customExForm.name.trim(), category: customExForm.category, primary: [], secondary: [] })
+                      await addEntry(uid, 'customExercises', {
+                        name: customExForm.name.trim(),
+                        category: customExForm.category,
+                        primary: customExForm.primary,
+                        secondary: customExForm.secondary,
+                      })
                       addExercise(customExForm.name.trim())
-                      setCustomExForm({ name: '', category: 'strength' })
+                      setCustomExForm({ name: '', category: 'strength', primary: [], secondary: [] })
                       setShowCustomForm(false)
                     } finally { setCustomSaving(false) }
                   }}

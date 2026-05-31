@@ -8,6 +8,7 @@
  */
 import { useState, useEffect } from 'react'
 import { BUILT_IN_EXERCISES } from '../training/exercises.js'
+import MusclePicker from '../components/MusclePicker.jsx'
 import { subscribe, getAll } from '../data.js'
 import { Info, ExternalLink, Dumbbell, ChevronDown, ChevronRight, Plus, X, Trophy } from 'lucide-react'
 import { format } from 'date-fns'
