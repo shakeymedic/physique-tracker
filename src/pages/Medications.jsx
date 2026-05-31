@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth.jsx'
 import { subscribe, addEntry, setEntry, deleteEntry } from '../data.js'
 import { format } from 'date-fns'
-import { Pill, Plus, Trash2, CheckCircle, Circle, Activity, Zap, Clock, X } from 'lucide-react'
+import { Pill, Plus, Trash2, CheckCircle, Circle, Activity, Zap, Clock, X, Pencil } from 'lucide-react'
 import { isMedDueToday, lastTakenDate, computeDrugLevel, steadyStateLevel, DOW_LABELS } from '../clinical/meds.js'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts'
 
@@ -333,6 +333,7 @@ export default function Medications() {
               )}
 
               <RecentStatDoses logs={logs}/>
+              <DoseLog logs={logs} uid={uid}/>
             </>
           )}
         </>
@@ -530,6 +531,133 @@ function CatchupForm({ med, onSave, onCancel }) {
 }
 
 // ── Recent stat/one-off doses panel ───────────────────────────────────────
+// ── Dose Log (last 7 days, editable) ────────────────────────────────────────
+function DoseLog({ logs, uid }) {
+  const weekAgo = format(new Date(Date.now() - 7 * 86400000), 'yyyy-MM-dd')
+  const recent = [...logs]
+    .filter(l => (l.date || '') >= weekAgo)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0))
+
+  const [editingId, setEditingId] = useState(null)
+  const [editForm, setEditForm] = useState({})
+  const [saving, setSaving] = useState(false)
+
+  if (recent.length === 0) return null
+
+  const startEdit = (entry) => {
+    setEditingId(entry.id)
+    setEditForm({ date: entry.date || '', notes: entry.notes || '', dose: String(entry.dose || ''), unit: entry.unit || '' })
+  }
+
+  const saveEdit = async (entry) => {
+    setSaving(true)
+    try {
+      await setEntry(uid, 'medicationLog', entry.id, {
+        ...entry,
+        date: editForm.date || entry.date,
+        dose: parseFloat(editForm.dose) || entry.dose,
+        unit: editForm.unit || entry.unit,
+        notes: editForm.notes,
+      })
+      setEditingId(null)
+    } finally { setSaving(false) }
+  }
+
+  // Group by date
+  const byDate = {}
+  recent.forEach(l => {
+    const d = l.date || 'unknown'
+    if (!byDate[d]) byDate[d] = []
+    byDate[d].push(l)
+  })
+
+  return (
+    <div className="card">
+      <div className="card-title flex items-center gap-2">
+        <Clock size={15} className="text-accent"/> Dose Log — last 7 days
+      </div>
+      <div className="space-y-3">
+        {Object.entries(byDate).map(([date, entries]) => (
+          <div key={date}>
+            <div className="text-xs font-semibold text-muted uppercase tracking-wide mb-1.5">
+              {date === format(new Date(), 'yyyy-MM-dd') ? 'Today' :
+               date === format(new Date(Date.now() - 86400000), 'yyyy-MM-dd') ? 'Yesterday' :
+               format(new Date(date + 'T12:00:00'), 'EEEE d MMM')}
+            </div>
+            <div className="space-y-1.5">
+              {entries.map(entry => (
+                <div key={entry.id}>
+                  {editingId === entry.id ? (
+                    <div className="bg-surfaceAlt rounded-xl p-3 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="label text-xs">Date</label>
+                          <input type="date" className="input" max={format(new Date(), 'yyyy-MM-dd')}
+                            value={editForm.date}
+                            onChange={e => setEditForm(p => ({ ...p, date: e.target.value }))}/>
+                        </div>
+                        <div>
+                          <label className="label text-xs">Dose</label>
+                          <div className="flex gap-1">
+                            <input type="number" step="any" inputMode="decimal" className="input w-20"
+                              value={editForm.dose}
+                              onChange={e => setEditForm(p => ({ ...p, dose: e.target.value }))}/>
+                            <input className="input w-16" placeholder="unit"
+                              value={editForm.unit}
+                              onChange={e => setEditForm(p => ({ ...p, unit: e.target.value }))}/>
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="label text-xs">Notes</label>
+                        <input className="input" placeholder="optional"
+                          value={editForm.notes}
+                          onChange={e => setEditForm(p => ({ ...p, notes: e.target.value }))}/>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => saveEdit(entry)} disabled={saving}
+                          className="btn-primary text-sm flex-1">
+                          {saving ? 'Saving...' : 'Save'}
+                        </button>
+                        <button onClick={() => setEditingId(null)} className="btn-ghost text-sm">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between bg-bg rounded-xl px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium text-text">{entry.name}</span>
+                          <span className="text-xs text-muted">{entry.dose}{entry.unit}</span>
+                          {entry.outOfSchedule && (
+                            <span className="text-xs bg-warn/20 text-warn rounded-full px-2 py-0.5">late</span>
+                          )}
+                          {entry.stat && (
+                            <span className="text-xs bg-accent/20 text-accent rounded-full px-2 py-0.5">one-off</span>
+                          )}
+                        </div>
+                        {entry.notes && <div className="text-xs text-muted italic">{entry.notes}</div>}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0 ml-2">
+                        <button onClick={() => startEdit(entry)} className="btn-ghost p-1">
+                          <Pencil size={13}/>
+                        </button>
+                        <button onClick={() => deleteEntry(uid, 'medicationLog', entry.id)}
+                          className="btn-ghost p-1 text-danger">
+                          <Trash2 size={13}/>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function RecentStatDoses({ logs }) {
   const stats = logs
     .filter(l => l.stat)
