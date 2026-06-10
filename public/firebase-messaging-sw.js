@@ -1,41 +1,56 @@
 // Firebase Cloud Messaging Service Worker
-// This minimal service worker is required by Firebase Messaging for background push notification support.
-// It does NOT actually send notifications — that requires a Cloud Functions backend (planned for v3).
+// Handles background push notifications when the app is not in focus.
+// This file is served from /public and cannot use Vite env vars directly —
+// the app injects the config at runtime via a postMessage from firebase.js.
 
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
 
-// Firebase config will be injected at runtime from the app's env vars.
-// To enable: add your firebaseConfig here (same values as .env.local).
-// This file is served from /public and loaded by the browser directly.
-const firebaseConfig = {
-  apiKey: '',         // Fill from VITE_FIREBASE_API_KEY
-  authDomain: '',     // Fill from VITE_FIREBASE_AUTH_DOMAIN
-  projectId: '',      // Fill from VITE_FIREBASE_PROJECT_ID
-  storageBucket: '',  // Fill from VITE_FIREBASE_STORAGE_BUCKET
-  messagingSenderId: '', // Fill from VITE_FIREBASE_MESSAGING_SENDER_ID
-  appId: '',          // Fill from VITE_FIREBASE_APP_ID
-};
+let messaging = null;
 
-// Only initialize if config is set
-if (firebaseConfig.apiKey) {
-  firebase.initializeApp(firebaseConfig);
-  const messaging = firebase.messaging();
-
-  messaging.onBackgroundMessage((payload) => {
-    const { title, body, icon } = payload.notification || {};
-    self.registration.showNotification(title || 'Physique Tracker', {
-      body: body || '',
-      icon: icon || '/favicon.svg',
-      badge: '/favicon.svg',
-      data: payload.data,
-    });
-  });
-}
-
-// Handle skip waiting for app updates
+// Config is sent from the main app thread after the SW is registered.
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'FIREBASE_CONFIG') {
+    try {
+      if (!firebase.apps.length) {
+        firebase.initializeApp(event.data.config);
+      }
+      messaging = firebase.messaging();
+      messaging.onBackgroundMessage((payload) => {
+        const { title, body, icon } = payload.notification || {};
+        self.registration.showNotification(title || 'Physique Tracker', {
+          body: body || '',
+          icon: icon || '/favicon.svg',
+          badge: '/favicon.svg',
+          vibrate: [200, 100, 200],
+          data: payload.data,
+          actions: [
+            { action: 'open', title: 'Open app' },
+          ],
+        });
+      });
+    } catch (e) {
+      console.error('[SW] Firebase init error:', e);
+    }
+  }
+
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Handle notification click — open / focus the app
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      const appUrl = 'https://jakesphysiquetracker.netlify.app/';
+      for (const client of clientList) {
+        if (client.url.includes('jakesphysiquetracker') && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      return clients.openWindow(appUrl);
+    })
+  );
 });

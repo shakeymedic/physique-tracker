@@ -4,6 +4,8 @@ import { useAuth } from '../auth.jsx'
 import { getSettings, saveSettings, getAll, addEntry, deleteEntry, setEntry } from '../data.js'
 import { Download, LogOut, Save, CloudUpload, Bell, BellOff, Database, Award, X, Plus, Trash2, Pencil, Dumbbell, Activity, Zap, BookOpen, GripVertical, Eye, EyeOff, ArrowUp, ArrowDown } from 'lucide-react'
 import { requestNotificationPermission } from '../lib/messaging.js'
+import { getFunctions, httpsCallable } from 'firebase/functions'
+import { app } from '../firebase.js'
 import { backupToDrive } from '../lib/drive.js'
 import { resolveProgram, computeWeekNumber } from '../training/programs.js'
 import MusclePicker from '../components/MusclePicker.jsx'
@@ -414,18 +416,8 @@ export default function Settings() {
         {driveMsg && <p className="text-xs mt-2" style={{ color: driveMsg.includes('failed') ? '#ef4444' : '#10b981' }}>{driveMsg}</p>}
       </Section>
 
-      <Section title="Push Notifications">
-        <p className="text-sm text-muted mb-2">Push notifications are set up but require a backend to send reminders. Daily reminders coming in v3 — for now, the in-app checklist serves as your reminder.</p>
-        {!vapidKey ? (
-          <p className="text-xs text-muted">Configure <code className="text-accent">VITE_FIREBASE_VAPID_KEY</code> in <code>.env.local</code> to enable push notifications.</p>
-        ) : (
-          <>
-            <button onClick={enablePush} className="btn-secondary" disabled={pushEnabled}>
-              {pushEnabled ? <><Bell size={14} /> Notifications enabled</> : <><BellOff size={14} /> Enable push notifications</>}
-            </button>
-            {pushMsg && <p className="text-xs mt-2" style={{ color: pushMsg.includes('denied') || pushMsg.includes('Error') ? '#ef4444' : '#10b981' }}>{pushMsg}</p>}
-          </>
-        )}
+      <Section title="Daily Push Notifications">
+        <PushNotificationsSection uid={uid} enablePush={enablePush} pushEnabled={pushEnabled} pushMsg={pushMsg} vapidKey={vapidKey}/>
       </Section>
 
       {/* CSV Import */}
@@ -1076,6 +1068,161 @@ function GpExportSection({ uid }) {
       <button onClick={handleExport} disabled={exporting} className="btn-primary flex items-center gap-2">
         <Download size={14}/> {exporting ? 'Generating PDF...' : 'Export Health Summary PDF'}
       </button>
+    </div>
+  )
+}
+
+// ── Push Notifications Section ───────────────────────────────────────────────
+function PushNotificationsSection({ uid, enablePush, pushEnabled, pushMsg, vapidKey }) {
+  const [prefs, setPrefs] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testMsg, setTestMsg] = useState('')
+
+  useEffect(() => {
+    getSettings(uid).then(s => {
+      setPrefs(s.notificationPrefs || {
+        enabled: false,
+        weightReminder: true,
+        medReminder: true,
+        gymReminder: true,
+        nutritionReminder: true,
+        plannerReminder: true,
+      })
+    })
+  }, [uid])
+
+  const savePrefs = async (newPrefs) => {
+    setSaving(true)
+    try {
+      await saveSettings(uid, { notificationPrefs: newPrefs })
+      setPrefs(newPrefs)
+    } finally { setSaving(false) }
+  }
+
+  const toggle = (key) => {
+    const updated = { ...prefs, [key]: !prefs[key] }
+    savePrefs(updated)
+  }
+
+  const sendTest = async () => {
+    setTesting(true)
+    setTestMsg('')
+    try {
+      const fns = getFunctions(app, 'europe-west1')
+      const fn = httpsCallable(fns, 'sendTestNotification')
+      const result = await fn({})
+      setTestMsg(`✓ Test sent: "${result.data?.message}"`)
+    } catch (e) {
+      setTestMsg(`Error: ${e?.message || 'Unknown error'}`)
+    } finally { setTesting(false) }
+  }
+
+  if (!prefs) return null
+
+  const REMINDER_TOGGLES = [
+    { key: 'weightReminder', label: 'Weight log reminder (if not logged today)' },
+    { key: 'medReminder',    label: 'Medication reminders (if dose due)' },
+    { key: 'gymReminder',    label: 'Gym sessions (if behind weekly goal)' },
+    { key: 'nutritionReminder', label: 'Meal log reminder (if nothing logged)' },
+    { key: 'plannerReminder',   label: 'Planner tasks (pending items today)' },
+  ]
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        A daily notification arrives at <span className="text-text font-medium">08:00 BST</span> each morning summarising what needs doing — meds due, gym sessions this week, weight log etc. Powered by Firebase Cloud Functions running on Google's servers.
+      </p>
+
+      {!vapidKey ? (
+        <div className="bg-warn/10 border border-warn/20 rounded-xl p-3">
+          <p className="text-sm text-warn font-medium mb-1">VAPID key not set</p>
+          <p className="text-xs text-muted">
+            Go to <span className="text-text">Firebase Console → Project Settings → Cloud Messaging → Web Push certificates → Generate key pair</span>, then add it to Netlify environment variables as <code className="text-accent">VITE_FIREBASE_VAPID_KEY</code> and redeploy.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Step 1: Enable push */}
+          <div className="flex items-center justify-between bg-surfaceAlt rounded-xl px-3 py-3">
+            <div>
+              <div className="text-sm font-medium text-text">Allow push notifications</div>
+              <div className="text-xs text-muted">Required — grants browser permission and registers your device</div>
+            </div>
+            <button onClick={enablePush} disabled={pushEnabled}
+              className={pushEnabled ? 'btn-secondary text-xs opacity-70' : 'btn-primary text-xs'}>
+              {pushEnabled ? <><Bell size={13}/> Enabled</> : <><BellOff size={13}/> Enable</>}
+            </button>
+          </div>
+          {pushMsg && (
+            <p className="text-xs" style={{ color: pushMsg.includes('denied') || pushMsg.includes('Error') ? '#ef4444' : '#10b981' }}>{pushMsg}</p>
+          )}
+
+          {pushEnabled && (
+            <>
+              {/* Master toggle */}
+              <div className="flex items-center justify-between bg-surfaceAlt rounded-xl px-3 py-3">
+                <div>
+                  <div className="text-sm font-medium text-text">Daily reminders enabled</div>
+                  <div className="text-xs text-muted">Cloud Function sends a notification at 08:00 BST each day</div>
+                </div>
+                <button onClick={() => toggle('enabled')}
+                  className={prefs.enabled ? 'btn-primary text-xs' : 'btn-secondary text-xs'}>
+                  {prefs.enabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              {prefs.enabled && (
+                <>
+                  {/* Individual reminder toggles */}
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted font-medium uppercase tracking-wide">Include in daily message:</p>
+                    {REMINDER_TOGGLES.map(t => (
+                      <div key={t.key} className="flex items-center justify-between bg-bg rounded-xl px-3 py-2.5">
+                        <span className="text-sm text-text">{t.label}</span>
+                        <button onClick={() => toggle(t.key)}
+                          className={prefs[t.key] !== false ? 'btn-primary text-xs px-3' : 'btn-secondary text-xs px-3'}>
+                          {prefs[t.key] !== false ? 'On' : 'Off'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Test button */}
+                  <div className="pt-1">
+                    <button onClick={sendTest} disabled={testing} className="btn-secondary flex items-center gap-2">
+                      <Bell size={14}/> {testing ? 'Sending…' : 'Send test notification now'}
+                    </button>
+                    {testMsg && (
+                      <p className={`text-xs mt-2 ${testMsg.startsWith('✓') ? 'text-success' : 'text-danger'}`}>{testMsg}</p>
+                    )}
+                    <p className="text-xs text-muted mt-2">
+                      This calls the live Cloud Function immediately — useful to confirm everything is working after deployment.
+                    </p>
+                  </div>
+                </>
+              )}
+
+              {/* Deployment instructions */}
+              <details className="mt-2">
+                <summary className="text-xs text-muted cursor-pointer select-none">Setup instructions (expand if not yet deployed)</summary>
+                <div className="mt-3 bg-bg rounded-xl p-3 space-y-3 text-xs text-muted font-mono">
+                  <p className="text-text font-semibold not-italic font-sans text-sm">One-time setup (~10 minutes)</p>
+                  <ol className="list-decimal list-inside space-y-2 not-italic font-sans">
+                    <li>Install Firebase CLI: <code className="text-accent">npm install -g firebase-tools</code></li>
+                    <li>Log in: <code className="text-accent">firebase login</code></li>
+                    <li>From the project root: <code className="text-accent">firebase use physique-tracker-9d9ee</code></li>
+                    <li>Install function deps: <code className="text-accent">cd functions && npm install</code></li>
+                    <li>Deploy: <code className="text-accent">cd .. && firebase deploy --only functions</code></li>
+                    <li>Upgrade Firebase project to Blaze plan if not already (required for Cloud Functions — you already have Blaze)</li>
+                  </ol>
+                  <p className="not-italic font-sans text-muted">After deployment, notifications will fire at <span className="text-text">08:00 BST</span> daily. Use "Send test notification now" above to verify immediately.</p>
+                </div>
+              </details>
+            </>
+          )}
+        </>
+      )}
     </div>
   )
 }
