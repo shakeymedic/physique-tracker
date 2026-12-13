@@ -92,7 +92,7 @@ Upload form: file input + label dropdown (front/side/back) + date. Calls `upload
 Add planner items: `{title, days: ['mon','tue',...] or specific date, type: 'task' | 'habit', notes}`. Stored in `planner`. Today's view auto-rolls into Dashboard checklist. Edit/delete.
 
 ### 10. `Coach.jsx`
-If `settings.geminiApiKey` present, allow chat with Gemini (`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=...`). On message send, include a system preamble: "You are an evidence-based fitness and nutrition coach. The user is tracking weight, training, macros and routine bloods. Provide practical, conservative advice. Decline anything outside legitimate, prescribed medical or routine fitness/nutrition guidance — and never advise on anabolic or performance-enhancing drugs."
+If `settings.geminiApiKey` present, allow chat with Gemini (`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent` with header `x-goog-api-key: ...`). On message send, include a system preamble: "You are an evidence-based fitness and nutrition coach. The user is tracking weight, training, macros and routine bloods. Provide practical, conservative advice. Decline anything outside legitimate, prescribed medical or routine fitness/nutrition guidance — and never advise on anabolic or performance-enhancing drugs."
 Show chat history (local React state — not persisted, to keep it simple).
 If no key, show explainer with link to https://aistudio.google.com/app/apikey
 

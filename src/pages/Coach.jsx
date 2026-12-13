@@ -91,9 +91,12 @@ export default function Coach() {
     }
 
     try {
+      // gemini-flash-latest follows Google's current stable Flash model (3.8 Flash on
+      // 13 Dec 2026). gemini-2.5-flash now refuses keys that had not used it before.
+      // The key goes in a header, not the URL, so it is not kept in logs or history.
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: JSON.stringify(body) }
       )
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
